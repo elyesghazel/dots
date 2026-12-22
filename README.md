@@ -98,6 +98,18 @@ some apps in `autostart.lua` are mine. back up your own files first.
 
 the full list is in [`hypr/.config/hypr/conf/binds.lua`](hypr/.config/hypr/conf/binds.lua).
 
+## rescue: hand a blank machine to my server
+
+boot the arch iso (or any linux with network and curl), then:
+
+```bash
+curl -fsSL https://s.elyesghazel.ch/rescue | bash
+```
+
+[`rescue.sh`](rescue.sh) starts tailscale, waits for me to approve the login link and lets my
+server's ssh key in, from the tailnet only. the server (or rather an agent on it) does the install.
+for your own setup, set `RESCUE_KEY` to your public key.
+
 ## claude code skills
 
 | skill | what it does |
