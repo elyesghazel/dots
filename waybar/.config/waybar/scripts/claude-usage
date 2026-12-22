@@ -1,0 +1,138 @@
+#!/usr/bin/python3
+"""Claude plan usage for waybar: the 5-hour session and the weekly limit.
+
+    claude-usage session  JSON for custom/claude5h
+    claude-usage week     JSON for custom/claudeweek
+
+Reads the OAuth token Claude Code keeps in ~/.claude/.credentials.json and asks the same
+endpoint `/usage` does. The token is only ever sent to api.anthropic.com. Claude Code
+refreshes it on its own, so after a long idle the module shows the last cached numbers
+until the next `claude` run. Responses are cached for TTL seconds; the endpoint is
+rate-limited and the numbers move slowly, and a 429 is honoured via Retry-After: polling
+through it keeps the limit from ever lifting.
+"""
+
+import datetime as dt
+import fcntl
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+CREDS = Path.home() / ".claude/.credentials.json"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "waybar-claude.json"
+BACKOFF = CACHE.with_suffix(".backoff")  # epoch seconds before which we don't ask again
+URL = "https://api.anthropic.com/api/oauth/usage"
+TTL = 300
+
+# Claude Code's own spark, in Claude orange
+CLAUDE = "#d97757"
+YELLOW, RED, TRACK = "#e0b056", "#ef6b63", "#3a3a3e"
+SPARK = f"<span color='{CLAUDE}' size='115%'>✻</span>"
+WIDTH = 32  # tooltip columns
+
+
+def fetch():
+    token = json.loads(CREDS.read_text())["claudeAiOauth"]["accessToken"]
+    req = urllib.request.Request(URL, headers={
+        "Authorization": f"Bearer {token}",
+        "anthropic-beta": "oauth-2025-04-20",
+        "Content-Type": "application/json",
+        "User-Agent": "claude-code/waybar",  # anything not claude-code/* gets a 429
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            wait = int(e.headers.get("Retry-After") or 600)
+            BACKOFF.write_text(str(dt.datetime.now().timestamp() + wait))
+        if e.code == 401:
+            raise PermissionError("logged out, run `claude` and /login") from e
+        raise
+    BACKOFF.unlink(missing_ok=True)
+    tmp = CACHE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data))
+    tmp.replace(CACHE)
+    return data
+
+
+def usage():
+    fresh = CACHE.exists() and dt.datetime.now().timestamp() - CACHE.stat().st_mtime < TTL
+    if fresh:
+        return json.loads(CACHE.read_text()), None
+    until = float(BACKOFF.read_text()) if BACKOFF.exists() else 0
+    if until > dt.datetime.now().timestamp():
+        err = f"rate limited, retrying {dt.datetime.fromtimestamp(until):%H:%M}"
+        if CACHE.exists():
+            return json.loads(CACHE.read_text()), err
+        raise RuntimeError(err)
+    try:
+        return fetch(), None
+    except PermissionError:
+        raise  # old numbers would hide that nothing is updating
+    except Exception as e:
+        if CACHE.exists():
+            return json.loads(CACHE.read_text()), e  # stale beats nothing
+        raise
+
+
+def resets(iso):
+    """'Resets 19:00 · in 2h 42m', or 'Resets Fri 09:00 · in 4d 22h' past today."""
+    if not iso:
+        return "Resets —"
+    at = dt.datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone()
+    mins = max(0, int((at - dt.datetime.now(dt.timezone.utc)).total_seconds() // 60))
+    d, h, m = mins // 1440, mins // 60 % 24, mins % 60
+    left = f"{d}d {h}h" if d else f"{h}h {m:02d}m" if h else f"{m}m"
+    when = at.strftime("%H:%M" if at.date() == dt.date.today() else "%a %H:%M")
+    return f"Resets {when} · in {left}"
+
+
+def bar(pct):
+    """Flat bar out of coloured spaces: a waybar tooltip is a single text label."""
+    cells = 38  # 'small' spaces are narrower, 38 of them span WIDTH text columns
+    full = round(min(max(pct, 0), 100) / 100 * cells)
+    color = RED if pct >= 90 else YELLOW if pct >= 75 else CLAUDE
+    return (f"<span size='small' background='{color}'>{' ' * full}</span>"
+            f"<span size='small' background='{TRACK}'>{' ' * (cells - full)}</span>")
+
+
+def card(rows, err):
+    blocks = []
+    for name, w in rows:
+        used = f"{w['utilization']:.0f}% used"
+        blocks.append(f"<b>{name}</b>{used:>{WIDTH - len(name)}}\n{bar(w['utilization'])}\n"
+                      f"<span alpha='55%'>{resets(w.get('resets_at'))}</span>")
+    tip = "\n\n".join(blocks)
+    if err:
+        tip += f"\n\n<span alpha='45%'>stale: {err}</span>"
+    return tip
+
+
+def main():
+    week = sys.argv[1:2] == ["week"]
+    label = "week" if week else f"{SPARK}  5h"
+    try:
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        with open(CACHE.with_suffix(".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # two modules, one request
+            data, err = usage()
+    except Exception as e:
+        return print(json.dumps({"text": f"{label} ?", "class": "error", "tooltip": f"claude: {e}"}))
+
+    rows = [("Current session", data.get("five_hour")), ("This week, all models", data.get("seven_day")),
+            ("This week, Opus", data.get("seven_day_opus"))]
+    rows = [(name, w) for name, w in rows if w]
+    pct = (data.get("seven_day" if week else "five_hour") or {}).get("utilization") or 0
+    cls = "critical" if pct >= 90 else "warning" if pct >= 75 else "ok"
+    step = f"p{min(50, round(pct / 2)) * 2}"  # gauge image, see style.css
+    # the wide space is where style.css paints the gauge
+    text = f"{label}<span letter_spacing='86528'> </span>{pct:.0f}% used"
+    print(json.dumps({"text": text, "class": [step, cls], "tooltip": card(rows, err)}))
+
+
+if __name__ == "__main__":
+    main()

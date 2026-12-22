@@ -1,0 +1,15 @@
+/* Perch greys — dark */
+
+@define-color chrome     #141415;
+@define-color float      #1c1c1e;
+@define-color raised     #1d1d1f;
+@define-color raised-2   #2a2a2d;
+@define-color hover      rgba(255,255,255,0.055);
+@define-color line       rgba(255,255,255,0.08);
+@define-color fg         #ededed;
+@define-color fg-2       #a1a1a6;
+@define-color fg-3       #6a6a71;
+@define-color work       #7fa6e0;
+@define-color ok         #6fbf8e;
+@define-color need       #e0b056;
+@define-color bad        #ef6b63;
