@@ -22,7 +22,7 @@ abbr -a vconf "nano ~/.config/vicinae/config.json"
 
 
 # 4. interactive tools
-zoxide init fish | source
+command -q zoxide; and zoxide init fish | source
 # starship replaced by the custom two-line prompt in functions/fish_prompt.fish.
 # `starship init` defines fish_prompt at source time and would override it.
 # To go back: uncomment this line and `rm functions/fish_prompt.fish`.
