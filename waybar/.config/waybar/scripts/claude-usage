@@ -25,7 +25,7 @@ CREDS = Path.home() / ".claude/.credentials.json"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "waybar-claude.json"
 BACKOFF = CACHE.with_suffix(".backoff")  # epoch seconds before which we don't ask again
 URL = "https://api.anthropic.com/api/oauth/usage"
-TTL = 300
+TTL = 60
 
 # Claude Code's own spark, in Claude orange
 CLAUDE = "#d97757"
