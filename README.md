@@ -9,6 +9,11 @@
   <img src="https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square" alt="MIT">
 </p>
 
+<p align="center">
+  <a href="#the-tools-i-built-for-it">tools</a> · <a href="#the-stack">stack</a> · <a href="#use-it">use it</a> ·
+  <a href="#rescue-hand-a-blank-machine-to-my-server">rescue</a> · <a href="#claude-code-skills">skills</a>
+</p>
+
 ![desktop](assets/desktop.png)
 
 ## me
